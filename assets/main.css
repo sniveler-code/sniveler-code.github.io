@@ -297,6 +297,21 @@ section { padding: 6rem 0; }
 
 .card-link:hover { color: var(--accent); }
 
+.card-link-demo {
+    color: var(--bg-base);
+    background: var(--accent);
+    padding: 0.35rem 0.75rem;
+    border-radius: 2px;
+    font-weight: 700;
+    border: 1px solid var(--accent);
+}
+
+.card-link-demo:hover {
+    color: var(--bg-base);
+    background: #33ecff;
+    box-shadow: 0 0 14px rgba(0, 229, 255, 0.45);
+}
+
 /* Philosophy */
 .philosophy-content {
     background: var(--bg-surface);
