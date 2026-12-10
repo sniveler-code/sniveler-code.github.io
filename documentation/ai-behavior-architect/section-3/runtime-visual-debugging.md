@@ -13,7 +13,7 @@ Debugging DOTS is notoriously hard because the logic lives inside multithreaded 
 
 ## 🚦 Visual Feedback
 
-The Burst job writes each node's `NodeStatus` into an editor-only `BtDebugState` buffer (one slot per flat node); the editor reads the whole buffer every frame and applies it to the canvas:
+The Burst job writes each node's `NodeStatus` into an editor-only `BtDebugStorage` pool (one slot per flat node); the editor reads the selected agent's slice every frame and applies it to the canvas:
 
 | Border / port color | Meaning |
 |---|---|
@@ -24,7 +24,7 @@ The Burst job writes each node's `NodeStatus` into an editor-only `BtDebugState`
 
 Terminal results (Success/Failure) are stamped with a timestamp and automatically fade to gray, while **Running** stays lit as long as the node keeps ticking — so a `Wait` node glows yellow for its whole duration, and a fast `Condition` flickers green/red each frame.
 
-**Status reset semantics:** when an agent's tree restarts (root completes and the index resets to 0), the runner flags `DebugReset`, and the editor resets every slot to `None` — *except* slots flagged `BlockReset` (nodes that are mid-execution, like a running Parallel's active branch or a running Wait), which keep their state. This prevents stale "success" flashes when a tree loops.
+**Status reset semantics:** when an agent's tree restarts (root completes and the index resets to 0), the runner sets the agent's reset flag in `BtDebugStorage`, and on the next tick resets every slot to `None` — *except* slots flagged `BlockReset` (nodes that are mid-execution, like a running Parallel's active branch or a running Wait), which keep their state. This prevents stale "success" flashes when a tree loops.
 
 For **Parallel** nodes, each running branch is logged into its own flat node, so you can see *which branches* of a parallel are still alive. When a Parallel finishes and abandons still-running branches, the abandoned custom actions are **deactivated** (their Tag disabled, see [Runtime Internals](#runtime-internals)) so they stop burning CPU.
 
@@ -32,7 +32,7 @@ For **Parallel** nodes, each running branch is logged into its own flat node, so
 
 Does visual debugging slow down the DOTS jobs? **No.**
 
-* The `BtDebugState` buffer, the `BtDebugInitSystem` and every `logger.Log(...)` call sit behind `#if UNITY_EDITOR` and/or `[Conditional("UNITY_EDITOR")]` — in a player build the compiler strips the calls entirely, leaving no buffer, no writes, no branching.
+* `BtDebugStorage`, `BtDebugState`, and every `logger.Log(...)` call sit behind `#if UNITY_EDITOR` and/or `[Conditional("UNITY_EDITOR")]` — in a player build the compiler strips them entirely, leaving no debug pool allocation, no writes, and no branching.
 * Editor-only warning/error logs go through `BtLogger` with `[Conditional("SNC_DEBUG_INFO")]` / `[Conditional("SNC_DEBUG_WARNINGS")]` define gates, so even log *formatting* disappears unless you opt in by defining those symbols.
 
 > 💡 You *can* opt into managed logging in the editor for deeper diagnostics: define `SNC_DEBUG_INFO` (info) and/or `SNC_DEBUG_WARNINGS` in your assembly's player settings or a scripting define. `BtLogger.LogManaged` and `BurstLogBuilder.LogWarning` only emit under those defines.

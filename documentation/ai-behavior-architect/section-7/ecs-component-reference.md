@@ -6,15 +6,23 @@ Every entity component and buffer in the package, grouped by where they live. Al
 
 | Component | Kind | Content |
 |---|---|---|
-| `BtAgent` | `IComponentData` | `BlobAssetReference<BtBlob> Tree` (the compiled tree — read-only after baking), `short CurrentNodeIndex`, `short LastNodeIndex`, `NodeStatus LastStatus`, `bool DebugReset` (editor-only progress reset flag) |
-| `DynamicBuffer<BtNodeState>` | buffer, fixed size at bake | per-node working state (timers, counters, named variables, random masks) — see [Blob Layout](#blob-layout-reference) |
-| `DynamicBuffer<BtBlackboardEntry>` | buffer, fixed size at bake | one 16-byte unmanaged slot per data-port channel (Tier 2 blackboard) |
-| `DynamicBuffer<BtParallelBranchState>` | buffer, fixed size at bake | per-Parallel-branch resume state |
-| `DynamicBuffer<BtActionState>` | buffer, **grows at runtime** | one entry per currently-running custom/Find/Condition node instance |
-| `DynamicBuffer<BtDebugState>` | buffer, **editor only** | per-node runtime status log driving the visual debugger; sized on demand |
+| `BtAgent` | `IComponentData` (**16 B**) | `BlobAssetReference<BtBlob> Tree` (the compiled tree — read-only after baking), `short CurrentNodeIndex`, `short LastNodeIndex`, `ushort StorageIndex` (1-based slot in the tree's `NativeArray` pool; `0` = uninitialized), `byte PoolIndex` (index into `BtStorageSystem`'s pool list), `NodeStatus LastStatus` |
 | `<Bt{H:X}System.Tag>` (per generated system) | tag, **IEnableableComponent** | per-action-type activation marker; enabled ⇔ the agent has a running node of that action type |
 | `BtActionBakeRequest` | buffer (removed after bake) | compile-time list of `(actionHash, hasPrefab, prefabHash)` used by the generated baking system to install the Tags |
 | `LocalTransform` (+ dynamic transform) | component | baked automatically by `BtAgentAuthoring` (required for Find and any action with transform params) |
+
+## External Storage Pools (`BtStorageSystem` singletons)
+
+All per-agent runtime state lives off-chunk in 64-byte cache-line aligned `NativeArray` pools owned by `BtStorageSystem` (one `BtTreePool` per distinct `BtBlob`), accessed via granular ECS singleton components:
+
+| Singleton | Element type | Content |
+|---|---|---|
+| `BtNodeStateStorage` | `BtNodeState` | per-node working state (timers, counters, named variables, random masks); stride = `NodeStateCount` — see [Blob Layout](#blob-layout-reference) |
+| `BtBlackboardStorage` | `BtBlackboardEntry` | one 16-byte unmanaged slot per data-port channel (Tier 2 blackboard); stride = `BlackboardCount` |
+| `BtParallelStorage` | `BtParallelBranchState` | per-Parallel-branch resume state; stride = `ParallelBranchCount` |
+| `BtActionStorage` | `BtActionState` + per-agent `byte` count | currently-running custom/Find/Condition node instances; capacity stride = `MaxConcurrentActions` |
+| `BtDebugStorage` | `BtDebugState` + per-agent `byte` reset flag (**editor only**) | per-node runtime status log driving the visual debugger; stride = `Nodes.Length` |
+| `BtStorageStats` | `IComponentData` (singleton) | telemetry: `PoolCount`, `CompactionCount`, `TotalAlive`, `TotalCapacity` |
 
 ## State Structs
 
@@ -80,13 +88,13 @@ public struct BtDebugState
 }
 ```
 
-The runner writes `Status` per visited node each frame (buffer auto-resizes to `Nodes.Length`); the editor's graph view colors nodes from it. `BlockReset` stops the "auto-restart on tree completion" in Play Mode (see [Runtime Visual Debugging](#runtime-visual-debugging)).
+The runner writes `Status` per visited node each frame into `BtDebugStorage`; the editor's graph view colors nodes from it. `BlockReset` stops a node's status from clearing when the tree restarts on completion (see [Runtime Visual Debugging](#runtime-visual-debugging)).
 
 ## Queues & Singletons (world-level)
 
 | Type | Kind | Role |
 |---|---|---|
-| `BtNodeRequestSingleton` | singleton with `DynamicBuffer<BtNodeRequest>` | the runner → dispatcher request queue (enable/disable action Tags, transaction routing) |
+| `BtNodeRequestSingleton` | singleton holding `NativeQueue<BtNodeRequest>.ParallelWriter` | the runner → dispatcher request queue (enable/disable action Tags, transaction routing) |
 | `BtTransitionRequest` | (struct) per-transaction-system queue element | `Agent`, `Target`, `ActionHash`, `NodeIndex` — Change-Entity work items |
 | `BtSpawnRequest` | struct enqueued to `BtSpawnSystem`'s world buffer | `Agent`, `NodeIndex`, `Position` |
 | `BtSpawnEntityMarker` | tag on freshly spawned entities (one frame) | `Agent` + `BtBlackboardIndex` — routes the spawned entity into the output port |

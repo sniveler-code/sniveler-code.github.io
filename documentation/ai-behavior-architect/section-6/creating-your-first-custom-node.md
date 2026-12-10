@@ -72,16 +72,16 @@ namespace MyGame.AI
         private const ulong ACTION_HASH = H;
         public ComponentTypeHandle<Bt{H:X}System.Tag> TagHandle;
         [ReadOnly] public ComponentTypeHandle<BtAgent> AgentHandle;
-        public BufferTypeHandle<BtActionState> ActionStates;
-        // … one handle per Process() parameter that maps to a query component …
+        public BtActionStorage ActionStates;
+        // … optional BtNodeStateStorage / BtBlackboardStorage plus one handle per query component …
 
         public void Execute(in ArchetypeChunk chunk, int chunkIndex,
                             bool useEnabledMask, in v128 chunkEnabledMask)
         {
             // for each entity whose Tag is ENABLED:
-            //   for each BtActionState entry with ActionHash == H and Status == Running:
+            //   for each BtActionState entry in ActionStates with ActionHash == H and Status == Running:
             //       var status = Process( /* parameters resolved below */ );
-            //       state.Status = status;
+            //       ActionStates.Set(in agent, j, state);
             // disable the Tag on entities left with no running H-action
         }
     }
@@ -94,7 +94,7 @@ and the **`SystemNodes` registry** (written by the editor) adds `new BaCustom { 
 * **`BtDispatcherSystem`** (runtime) enables/disables that Tag on the agent when a node instance activates/deactivates,
 * the action system's job iterates only agents **with the Tag** — and only entities whose *entire query* matches (see the execution model below).
 
-> 💡 **Two generated systems per hash — never per node instance.** Ten agents using the same action share one system; a node's *instance* is identified at runtime by `(ActionHash, NodeIndex)` inside the agent's `BtActionState` buffer, so the same action type can run concurrently at different tree positions on the same agent.
+> 💡 **Two generated systems per hash — never per node instance.** Ten agents using the same action share one system; a node's *instance* is identified at runtime by `(ActionHash, NodeIndex)` inside the agent's `BtActionStorage` slice, so the same action type can run concurrently at different tree positions on the same agent.
 
 ## Step 4 — Reading the Result Back
 

@@ -23,7 +23,7 @@ private NodeStatus Process([BtInput] float3 targetPosition) { }
 
 * Generates a **horizontal input port (left side)** typed with the parameter's type.
 * Any **unmanaged type ≤ 16 bytes**: `bool`, integral types, `float`, `double`, `float2`, `int2`, `float3`, `Entity`.
-* At runtime the value is read from the agent's `BtBlackboardEntry` slot that the *connected output port* writes to. Unconnected ⇒ the slot's default (zero / `Entity.Null`).
+* At runtime the value is read from the agent's `BtBlackboardStorage` slot (`BtBlackboardEntry`) that the *connected output port* writes to. Unconnected ⇒ the slot's default (zero / `Entity.Null`).
 * **Read-only** inside `Process`.
 
 ### `[BtOutput]` — dynamic value to a data-port channel
@@ -45,7 +45,7 @@ private NodeStatus Process([BtBlackboard] ref float health, [BtBlackboard] int s
 ```
 
 * Connects to a **named blackboard variable** (created in the Variables tab, exposed via a Blackboard Condition/Modify node's *Enable Output* port). Port type is the blackboard-variable marker — it cannot be connected to `[BtInput]`/`[BtOutput]` ports.
-* Supported types: **`float`, `int`, `uint` only** (these map to the `BtNodeState` slot's `Value`/`IntValue`/`UIntValue` views). Any other type is a generator error.
+* Supported types: **`float`, `int`, `uint` only** (these map to the `BtNodeStateStorage` slot's `Value`/`IntValue`/`UIntValue` views). Any other type is a generator error.
 * With **`ref`**: the slot is written back after `Process` — this is the only way to mutate a named variable from C#.
 * Multiple `[BtBlackboard]` parameters are allowed; each needs its own connected port.
 

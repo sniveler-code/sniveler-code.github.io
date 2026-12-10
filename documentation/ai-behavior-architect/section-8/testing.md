@@ -6,12 +6,14 @@ The package ships a test suite covering the compiler, editor utilities, code gen
 
 | Assembly | Files | What they cover |
 |---|---|---|
-| **Tests/Editor** (`SnivelerCode.AiBehavior.Tests.Editor`) | `BtCompilerIntegrationTests.cs` | `BtCompiler.Compile` on real `GraphAsset`s: node flattening, sibling ordering, sub-tree inlining, shared state slots, blackboard slot dedup, condition/float/hash pooling, parallel branch offsets, `NodeStateCount`/`BlackboardCount` sizing |
+| **Tests/Editor** (`SnivelerCode.AiBehavior.Editor.Tests`) | `BtCompilerIntegrationTests.cs` | `BtCompiler.Compile` on real `GraphAsset`s: node flattening, sibling ordering, sub-tree inlining, shared state slots, blackboard slot dedup, condition/float/hash pooling, parallel branch offsets, `NodeStateCount`/`BlackboardCount` sizing |
 | | `BtCodeGeneratorTests.cs` | Stage-1 generation: `SystemsNote.g.cs` content, registry JSON, asmdef emission, content-hash gating (no rewrite when unchanged) |
 | | `BtGraphUtilsTests.cs` | Graph editing utilities (link/port helpers, root detection) |
 | | `BtSettingsTests.cs` | `BtSettings` defaults, `Instance` asset creation, authoring bake values |
-| **Tests/Runtime** (`SnivelerCode.AiBehavior.Tests`) | `BtRuntimeLogicTests.cs` | runtime logic exercised in-world: runner transitions, decorator semantics, blackboard condition/modify operators (including the 0.001 epsilon), wait/delay/completion paths |
+| **Tests/Runtime** (`SnivelerCode.AiBehavior.Runtime.Tests`) | `BtRuntimeLogicTests.cs` | runtime logic exercised in-world: runner transitions, decorator semantics, blackboard condition/modify operators (including the 0.001 epsilon), wait/delay/completion paths |
 | | `BtParallelDeactivationTests.cs` | the **Parallel-abort path**: a running custom action under an abandoned branch receives a deactivation request (Tag disabled) — the guarantee described in [Composites](#composites) |
+| | `BtStorageTests.cs` | `BtStorage` / `BtStorageSystem` pool allocation, slot growth, `ushort` limits, and Ping-Pong compaction |
+| | `BtStorageBenchmarkTests.cs` | performance benchmarks comparing external `NativeArray` pools against the `DynamicBuffer` baseline (results in `Tests/BENCHMARK_RESULTS.md`) |
 | | `BtUtilsTests.cs` | `BtUtils` helpers (hashing, prefab resolution) |
 
 ## Running the Tests

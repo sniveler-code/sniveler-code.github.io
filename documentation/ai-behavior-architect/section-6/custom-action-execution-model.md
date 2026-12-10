@@ -7,7 +7,7 @@ Custom actions (and the built-in Find / Condition nodes) do **not** run inside t
 ```
 Frame N
   BtRunnerSystem (parallel over agents)
-    └─ node entered → BtActionState{hash, nodeIndex, Running} added to the agent
+    └─ node entered → BtActionState{hash, nodeIndex, Running} recorded in BtActionStorage
                       BtNodeRequest{agent, nodeIndex, hash, Active=true} enqueued
   BtDispatcherSystem (generated, after the runner)
     └─ dequeues request → EndSimulation-ECB: ENABLE <Bt{H:X}System.Tag> on the agent
@@ -16,10 +16,10 @@ Frame N
 Frame N+1
   Bt{H:X}System (generated action system)
     └─ IJobChunk over agents with Tag + full query match:
-         Process() is called; status written back into BtActionState
+         Process() is called; status written back into BtActionStorage
          agents left without a Running H-action get their Tag DISABLED
   BtRunnerSystem
-    └─ re-enters the node: reads BtActionState.Status
+    └─ re-enters the node: reads BtActionState.Status from BtActionStorage
          Running   → node stays Running
          Success   → action state removed; node reports Success (and, if the
                      node has a flow child, descends into it)
@@ -35,15 +35,13 @@ Frame N+1
 
 ## The Query Rule (the #1 "my action never runs" bug)
 
-The generated system builds **one entity query** from your `Process` signature:
+The generated system builds **one entity query** for the agent entities from your `Process` signature (plus `IncludeSystems` singleton queries for `BtActionStorage` and, when used, `BtBlackboardStorage` / `BtNodeStateStorage`):
 
 ```
-WithAllRW<BtActionState, Tag>
-.WithAll<BtAgent>
-.WithAll<every IComponentData parameter>      // WithAllRW when passed `ref`
-.WithAll<every DynamicBuffer<T> parameter>
-.WithAll(RW if [BtOutput] present)<BtBlackboardEntry>
-.WithAll(RW if [BtBlackboard] ref present)<BtNodeState>
+WithAllRW<Tag>()
+.WithAll<BtAgent>()
+.WithAll<every IComponentData parameter>()      // WithAllRW when passed `ref`
+.WithAll<every DynamicBuffer<T> parameter>()
 ```
 
 An agent entity is only visited if it matches the **entire** query. Therefore:

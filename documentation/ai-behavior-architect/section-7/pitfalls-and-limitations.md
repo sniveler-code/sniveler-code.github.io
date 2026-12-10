@@ -48,6 +48,7 @@ A consolidated list of the sharp edges, verified against the source. If you hit 
 27. **Find cost is O(entities-with-components + (2r/cell)³ × cell-occupancy).** Keep `Max Distance` tight and cell size near average entity spacing. The per-frame `NativeParallelMultiHashMap` in Find systems scales with *world* entity count for the configured components — in worlds with tens of thousands of matching entities, consider reducing the component set (more specific components ⇒ fewer candidates).
 28. **Baked prefabs are per-scene.** Each scene that spawns gets its own registry (baked entities are scene-local). A prefab used across scenes must be baked in each.
 29. **Agent count ≠ action cost:** an agent only costs runner iterations for nodes that are *active* (Running) or being traversed this frame; idle agents (tree finished) reset to the root and run their first pass. If "finished = do nothing forever" is your intent, end the root in a `Wait` with a very large value or an infinite `Repeater → Wait` — the tree's "completion" semantics are *re-run from the root*, not "stop".
+30. **External storage pool limits (`BtStorageSystem`):** `BtAgent.StorageIndex` is `ushort` (1-based), capping each distinct `BtBlob` pool at **65,535 live agents**; `BtAgent.PoolIndex` is `byte`, capping a world at **256 distinct `BtBlob` trees**.
 
 ## Known Limitations Summary
 
@@ -59,3 +60,4 @@ A consolidated list of the sharp edges, verified against the source. If you hit 
 | Find requires `LocalToWorld` on candidates and agent | by design (spatial index) |
 | No `Aborted` status propagation from user code | `Aborted` is internal (parallel-abort path only) |
 | Editor-only debug state; no profiling overlays | out of scope for runtime |
+| Pool capacity: 65,535 agents per tree / 256 distinct trees per world | by design (`ushort StorageIndex` / `byte PoolIndex` keep `BtAgent` at 16 B) |

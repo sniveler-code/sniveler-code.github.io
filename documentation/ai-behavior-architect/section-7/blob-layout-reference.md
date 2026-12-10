@@ -7,8 +7,8 @@ The compiled tree is a `BlobAssetReference<BtBlob>` — one contiguous unmanaged
 ```csharp
 public struct BtBlob
 {
-    public int BlackboardCount;        // slots in the agent's BtBlackboardEntry buffer
-    public ulong TreeHash;             // FNV-1a of the graph asset's GUID (editor identity link)
+    public int BlackboardCount;               // BtBlackboardEntry stride per agent
+    public ulong TreeHash;                    // FNV-1a of the graph asset's GUID (editor identity link)
     public BlobArray<BtNode> Nodes;           // flat node table
     public BlobArray<BtNodeData> NodeData;    // per-node data offsets (sparse)
     public BlobArray<float> FloatData;        // pooled static floats (params, timers, positions)
@@ -18,7 +18,10 @@ public struct BtBlob
     public BlobArray<ulong> Hashes;           // pooled hashes (node identity, prefab, ports)
     public BlobArray<short> BbIndices;        // hash → blackboard slot (Tier 2 data ports)
     public BlobArray<short> StateIndices;     // [BtBlackboard] port hash → state slot (multi-port nodes)
-    public short NodeStateCount;              // slots in the agent's BtNodeState buffer
+    public BlobArray<float> DefaultNodeStates;// initial 4-byte node state values copied on pool slot init
+    public short NodeStateCount;              // BtNodeState stride per agent
+    public short ParallelBranchCount;         // BtParallelBranchState stride per agent
+    public short MaxConcurrentActions;        // BtActionState capacity stride per agent
 }
 ```
 
@@ -111,11 +114,11 @@ public struct BtParallel
     public ParallelPolicy Policy;          // RequireAllSuccess | RequireOneSuccess
     public short ChildrenStartIndex;       // → ParallelChildren
     public short ChildrenCount;
-    public short StateStartIndex;          // → the agent's BtParallelBranchState buffer
+    public short StateStartIndex;          // → the agent's slice in BtParallelStorage
 }
 ```
 
-`StateStartIndex` is assigned during a post-flattening pass (`CalculateParallelOffsets`) — Parallel branches anywhere in the tree (including inside sub-trees) get contiguous branch-state slots, which the baker sizes the agent's buffer to.
+`StateStartIndex` is assigned during a post-flattening pass (`CalculateParallelOffsets`) — Parallel branches anywhere in the tree (including inside sub-trees) get contiguous branch-state slots, and `ParallelBranchCount` sets the pool's branch-state stride per agent.
 
 ## Pooled Tables & Sharing
 
@@ -123,12 +126,12 @@ public struct BtParallel
 * **State slots (`BtNodeState`)** are **shared by hash** — the same named blackboard variable used in the parent tree and in a sub-tree occupies exactly one slot (`GetOrCreateSharedState`), and its default value initializes it at bake time.
 * **Blackboard slots (`BtBlackboardEntry`)** are **shared by port hash** — the same output port feeding N inputs maps to one slot.
 
-## Sizing Formulas (per agent, at bake time)
+## Pool Stride Formulas (per tree, at compile time)
 
-| Buffer | Size |
+| Pool slice | Stride per agent |
 |---|---|
-| `BtNodeState` | `NodeStateCount` = unique shared state hashes (named variables) + one per Wait/Delay/Cooldown/Retry/Repeater/random-composite node + Parallel branch wait states |
-| `BtBlackboardEntry` | `BlackboardCount` = unique non-zero port hashes across the compiled tree |
-| `BtParallelBranchState` | sum of `ChildrenCount` over every Parallel in the tree |
-| `BtActionState` | 0 (grows at runtime, one entry per running custom/Find/Condition node instance) |
-| `BtDebugState` (editor) | `Nodes.Length` (resized on demand by the runner in Play Mode) |
+| `BtNodeState` (`BtNodeStateStorage`) | `NodeStateCount` = unique shared state hashes (named variables) + one per Wait/Delay/Cooldown/Retry/Repeater/random-composite node + Parallel branch wait states |
+| `BtBlackboardEntry` (`BtBlackboardStorage`) | `BlackboardCount` = unique non-zero port hashes across the compiled tree |
+| `BtParallelBranchState` (`BtParallelStorage`) | `ParallelBranchCount` = sum of `ChildrenCount` over every Parallel in the tree |
+| `BtActionState` (`BtActionStorage`) | `MaxConcurrentActions` = worst-case concurrent running custom/Find/Condition leaves (sum across parallel branches, max across sequential siblings) |
+| `BtDebugState` (`BtDebugStorage`, editor) | `Nodes.Length` |

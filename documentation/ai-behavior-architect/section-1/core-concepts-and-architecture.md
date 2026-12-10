@@ -8,8 +8,8 @@ To get the most out of **AI Behavior Architect** — especially when writing cus
 |---|---|---|---|---|
 | **1** | **Editor compile** | Editor — `BtCodeGenerator`, triggered by the **Compile** button (or auto on save) | every `GraphAsset` in the project | `SystemsNote.g.cs` (the `[BaSystemNodes]` registry) + `SnivelerCode.AiBehavior.Generated.asmdef`, written into your **Generated Directory** |
 | **2** | **Roslyn code generation** | the C# compiler — `AiBehaviorAnalyzer` (incremental `IIncrementalGenerator`) | the `[BtCustom]` structs, `[BtCondition]` components and the generated `[BaSystemNodes]` class in your compilation | one Burst `ISystem` + `IJobChunk` per unique node configuration (custom actions, Find, Condition, Transaction), plus the shared `BtBakingSystem` and `BtDispatcherSystem` |
-| **3** | **Sub-scene bake** | sub-scene baking — `BtAgentAuthoring.Baker`, once per agent `GameObject` | the compiled registry + the agent's assigned `GraphAsset` | a `BlobAssetReference<BtBlob>` (the tree flattened into one contiguous unmanaged block), the per-agent state buffers (`BtNodeState`, `BtActionState`, `BtBlackboardEntry`, `BtParallelBranchState`), and bake requests (per-action Tag components + prefab registry entries) |
-| **4** | **Per-frame runtime** | every simulation frame | the blob + the agent's state buffers | behavior: `BtRunnerSystem` ticks the tree; custom actions run in their own generated Burst jobs and report back (see [Runtime Internals](#runtime-internals)) |
+| **3** | **Sub-scene bake** | sub-scene baking — `BtAgentAuthoring.Baker`, once per agent `GameObject` | the compiled registry + the agent's assigned `GraphAsset` | a `BlobAssetReference<BtBlob>` (the tree flattened into one contiguous unmanaged block), a 16-byte `BtAgent` component (`StorageIndex = 0`), and bake requests (per-action Tag components + prefab registry entries) |
+| **4** | **Per-frame runtime** | every simulation frame | the blob + `BtStorageSystem` external pools | behavior: `BtStorageSystem` assigns/compacts pool slots, `BtRunnerSystem` ticks the tree, and custom actions run in their own generated Burst jobs and report back (see [Runtime Internals](#runtime-internals)) |
 
 ## ⚙️ 1. Automated Code Generation (Two Stages)
 
@@ -52,30 +52,30 @@ That structure is written into a single **`BlobAsset`** (`BtBlob`) and attached 
 > 🚀 **Why Blob Assets?**
 > The whole tree — nodes, parameters, condition tables — lives in one contiguous block of unmanaged memory. Walking it is cache-friendly, it is read-only, and it can be safely dereferenced with raw pointers inside Burst-compiled multithreaded jobs. No `GameObject` walks, no virtual calls, no allocations.
 
-The **execution model** is an iterative state machine (not recursion): the agent entity carries its resume point (`BtAgent.CurrentNodeIndex`) and the runner re-enters the tree at that node every frame. Every node transition is a small `switch` over `NodeType`, and per-node timers/counters live in the agent's unmanaged buffers. See [Blob Layout Reference](#blob-layout-reference) and [Runtime Internals](#runtime-internals) for the full layout and state machine.
+The **execution model** is an iterative state machine (not recursion): the agent entity carries its resume point (`BtAgent.CurrentNodeIndex`) and its pool coordinates (`StorageIndex`, `PoolIndex`), and the runner re-enters the tree at that node every frame. Every node transition is a small `switch` over `NodeType`, and per-node timers/counters live in the agent's slot inside the tree's external unmanaged pools. See [Blob Layout Reference](#blob-layout-reference) and [Runtime Internals](#runtime-internals) for the full layout and state machine.
 
-## 💾 3. Unmanaged State Buffers
+## 💾 3. Unmanaged State Pools (`BtStorageSystem`)
 
-A Behavior Tree must remember what it was doing last frame (timers, loop counters, which actions are running). `BtAgentAuthoring` allocates the following unmanaged `DynamicBuffer<T>` components directly on the agent entity during baking:
+A Behavior Tree must remember what it was doing last frame (timers, loop counters, which actions are running). Rather than attaching per-entity `DynamicBuffer<T>` components (which inflate archetype chunk size and trigger random memory accesses), **`BtAgent` stays at 16 bytes** (`Tree`, `CurrentNodeIndex`, `LastNodeIndex`, 1-based `ushort StorageIndex`, `byte PoolIndex`, `LastStatus`) and `BtStorageSystem` allocates 64-byte cache-line aligned external `NativeArray` pools per distinct `BtBlob`:
 
-| Buffer | Element type | Purpose |
+| Storage singleton | Element type | Purpose |
 |---|---|---|
-| `BtNodeState` | 4-byte float union (`Value` / `IntValue` / `UIntValue`) | Blackboard variable values, Wait/Delay timers, Cooldown timestamps, Retry/Repeater counters, random-visited bitmasks. Size = `NodeStateCount` from the compile step. |
-| `BtActionState` | `{ActionHash, NodeIndex, Status}` | One entry per *currently running* custom/Find/Condition node instance on this agent. The bridge between the runner and the generated action systems. |
-| `BtBlackboardEntry` | 16-byte unmanaged union (`BtBlackboardValue`) | The **data-port** blackboard: Entity ids, `float3` positions and any other unmanaged ≤16-byte value passed between nodes through horizontal ports. |
-| `BtParallelBranchState` | `{CurrentNodeIndex, LastNodeIndex, Status}` | One entry per Parallel child branch, so Parallel can resume each branch independently. |
+| `BtNodeStateStorage` | `BtNodeState` — 4-byte float union (`Value` / `IntValue` / `UIntValue`) | Blackboard variable values, Wait/Delay timers, Cooldown timestamps, Retry/Repeater counters, random-visited bitmasks. Stride = `NodeStateCount` from the compile step. |
+| `BtActionStorage` | `BtActionState` — `{ActionHash, NodeIndex, Status}` | Up to `MaxConcurrentActions` entries per agent for *currently running* custom/Find/Condition node instances. The bridge between the runner and the generated action systems. |
+| `BtBlackboardStorage` | `BtBlackboardEntry` — 16-byte unmanaged union (`BtBlackboardValue`) | The **data-port** blackboard: Entity ids, `float3` positions and any other unmanaged ≤16-byte value passed between nodes through horizontal ports. Stride = `BlackboardCount`. |
+| `BtParallelStorage` | `BtParallelBranchState` — `{CurrentNodeIndex, LastNodeIndex, Status}` | One entry per Parallel child branch (`ParallelBranchCount`), so Parallel can resume each branch independently. |
 
-Because all state is strictly unmanaged and packed onto the entity chunk, the runtime evaluator **never touches the managed heap** — no `List`, no `Dictionary`, no string formatting (logging goes through `BtLogger`'s `FixedString`-based builder, which is stripped in non-editor builds).
+Because all state is strictly unmanaged, chunk density stays high (up to 128 agents per chunk), `BtStorageSystem` lazily compacts fragmented pools via parallel Ping-Pong compaction (restoring sequential chunk-order access with 0 ms overhead on stable frames), and the runtime evaluator **never touches the managed heap** — no `List`, no `Dictionary`, no string formatting (logging goes through `BtLogger`'s `FixedString`-based builder, which is stripped in non-editor builds).
 
 ## 🧱 4. The Frame Pipeline at a Glance
 
 Per simulation frame (full details in [Runtime Internals](#runtime-internals)):
 
-1. **`BtDebugInitSystem`** (editor only) — ensures every agent has a `BtDebugState` buffer.
-2. **`BtRunnerSystem`** — Burst `IJobEntity` scheduled in parallel over all agents. Ticks each tree as far as it can get (bounded by *Max Iterations Per Frame*), and *requests* custom actions instead of running them inline.
+1. **`BtStorageSystem`** — runs before `BtRunnerSystem`. O(1) early-out on stable frames; appends newly spawned agents in-place or runs parallel Ping-Pong compaction to reclaim dead slots and preserve sequential slot order.
+2. **`BtRunnerSystem`** — Burst `IJobEntity` scheduled in parallel over all agents. Ticks each tree as far as it can get (bounded by *Max Iterations Per Frame*), reading/writing via the storage singletons, and *requests* custom actions instead of running them inline.
 3. **`BtDispatcherSystem`** (generated) — drains the request queue and toggles the per-action **Tag components** (enabling/disabling action systems per agent) or enqueues **transition requests** for Change-Entity nodes.
-4. **Generated action systems** (one per unique Find / Condition / custom action) — Burst `IJobChunk` jobs over the agents whose Tag is enabled; they call your `Process` method and write the resulting `NodeStatus` back into `BtActionState`.
+4. **Generated action systems** (one per unique Find / Condition / custom action) — Burst `IJobChunk` jobs over the agents whose Tag is enabled; they call your `Process` method and write the resulting `NodeStatus` back into `BtActionStorage`.
 5. **`BtSpawnSystem`** — drains spawn requests from Create-Entity nodes and instantiates baked prefabs through an `EndSimulationEntityCommandBuffer`.
-6. Next frame's **Initialization group**: `BtPrefabCacheSystem` (keeps an O(1) prefab-hash → entity map) and `BtSpawnBlackboardSystem` (copies newly spawned entities into the blackboard output ports).
+6. Next frame's **Initialization group**: `BtPrefabCacheSystem` (keeps an O(1) prefab-hash → entity map) and `BtSpawnBlackboardSystem` (copies newly spawned entities into the blackboard output ports in `BtBlackboardStorage`).
 
 The runner never calls action code inline: **requests are queued, actions run in their own parallel jobs, and results are read back one or more frames later.** This indirection is what makes the whole graph safely parallel — and it is the single most important concept to internalize before writing custom nodes. See [The Custom Action Execution Model](#the-custom-action-execution-model).

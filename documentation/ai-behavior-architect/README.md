@@ -15,7 +15,7 @@ AI Behavior Architect solves this by bridging the gap between designer-friendly 
 #### ✨ Core Features at a Glance
 
 * **100% DOTS Native:** The entire tree evaluator and every generated action executes inside Burst-compiled jobs.
-* **Zero-GC Allocations:** No runtime garbage collection. All per-agent state lives in unmanaged `DynamicBuffer<T>` components; the whole compiled tree lives in a single `BlobAsset`.
+* **Zero-GC Allocations:** No runtime garbage collection. All per-agent state lives in unmanaged, 64-byte cache-line aligned external `NativeArray` pools (`BtStorageSystem`); the whole compiled tree lives in a single `BlobAsset`, and `BtAgent` itself stays at 16 bytes.
 * **Auto-Code Generation:** Press **Compile** and the framework generates the DOTS backend systems for your trees automatically — including one shared system per unique node configuration.
 * **Advanced Spatial Queries:** Built-in spatial-hashing **Find** node locates entities (First / Nearest / Random) without writing math.
 * **Parallel Execution:** Per-agent trees evaluate in parallel across all agent entities via `ScheduleParallel`.
@@ -28,7 +28,7 @@ AI Behavior Architect solves this by bridging the gap between designer-friendly 
 |---|---|
 | Package name | `sniveler-code.dev.ai-behavior-architect` |
 | Display name | AI Behavior Architect |
-| Current version | 1.1.x |
+| Current version | 1.2.0 |
 | Minimum Unity | 2022.3 (0f1) |
 | Required dependencies | `com.unity.entities` 1.4.5, `com.unity.entities.graphics` 1.4.18, `com.unity.burst` 1.8.27, `com.unity.mathematics` 1.3.2, `com.unity.collections` 2.6.5 |
 | Optional dependencies | URP / HDRP 14.0.9 (required by the Demo Workers sample only) |

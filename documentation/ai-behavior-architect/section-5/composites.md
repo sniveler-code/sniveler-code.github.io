@@ -50,7 +50,7 @@ Same policies as Selector/Sequence, but children are picked in a **random, non-r
 
 `Composites/Composite Parallel`
 
-Executes **all** children **simultaneously** — each child branch is ticked in the same frame, each with its **own** state (stored in the agent's `BtParallelBranchState` buffer, sized at bake time for every Parallel branch in the tree, including branches inside sub-trees).
+Executes **all** children **simultaneously** — each child branch is ticked in the same frame, each with its **own** state (stored in `BtParallelStorage`, sized at compile time via `ParallelBranchCount` for every Parallel branch in the tree, including branches inside sub-trees).
 
 **Policy (inspector dropdown):**
 
