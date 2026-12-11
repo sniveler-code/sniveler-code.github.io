@@ -22,7 +22,7 @@ const BASE_URL = 'https://sniveler-code.github.io';
 const PROJECT_META = {
     'burstnav-ecs': {
         title: 'BurstNav Free — ECS Pathfinding for Unity DOTS',
-        description: 'Zero-allocation Unity DOTS pathfinding: baked polygon graph, flat A* and kinematic funnel steering for ECS agents. Burst-compiled, GC-free.',
+        description: 'Zero-allocation Unity DOTS pathfinding: baked polygon graph, parallel A*, funnel steering with smooth separation for ECS agents. Burst-compiled, GC-free.',
         schemaName: 'BurstNav Free — ECS Pathfinding for Unity DOTS'
     }
 };
